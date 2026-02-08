@@ -1,37 +1,48 @@
 const puppeteer = require('puppeteer');
-const ffmpeg = require('fluent-ffmpeg');
+const { exec } = require('child_process');
 
-async function convertHtmlToVideo(htmlFilePath, outputVideoPath) {
-    // Launch browser
+async function convertHtmlToVideo() {
+    // Launch Puppeteer browser
     const browser = await puppeteer.launch();
     const page = await browser.newPage();
+    
+    // Load the HTML file or URL
+    await page.goto('file:///path/to/your/html_file.html');  // Update with your actual path
+    
+    // Set the dimensions of the viewport
+    await page.setViewport({ width: 1280, height: 720 });
+    
+    // Capture frames
+    const frames = [];
+    for (let i = 0; i < 660; i++) {  // 30 FPS * 22 seconds = 660 frames
+        const screenshot = await page.screenshot();
+        frames.push(screenshot);
+        await new Promise(resolve => setTimeout(resolve, 1000 / 30));  // Wait for 1/30th of a second
+    }
 
-    // Load the HTML file
-    await page.goto(`file://${htmlFilePath}`);
-
-    // Wait for the content to load, adjust the timeout as necessary
-    await page.waitForTimeout(3000);
-
-    // Screenshot the HTML page
-    const screenshotPath = 'screenshot.png';
-    await page.screenshot({ path: screenshotPath });
-
+    // Close the browser
     await browser.close();
 
-    // Convert screenshot to video using FFmpeg
-    ffmpeg(screenshotPath)
-        .loop(5) // Length of the video in seconds
-        .outputOptions('-pix_fmt yuv420p')
-        .save(outputVideoPath)
-        .on('end', () => {
-            console.log('Video created successfully!');
-        })
-        .on('error', (err) => {
-            console.error('Error creating video: ', err);
-        });
+    // Save frames to disk and encode to MP4 using FFmpeg
+    const frameFiles = frames.map((frame, index) => {
+        const frameFile = `frame_${index.toString().padStart(3, '0')}.png`;
+        require('fs').writeFileSync(frameFile, frame);
+        return frameFile;
+    });
+
+    const ffmpegCommand = `ffmpeg -r 30 -i frame_%03d.png -c:v libx264 -pix_fmt yuv420p output.mp4`;
+
+    exec(ffmpegCommand, (error, stdout, stderr) => {
+        if (error) {
+            console.error(`Error: ${error.message}`);
+            return;
+        }
+        if (stderr) {
+            console.error(`stderr: ${stderr}`);
+            return;
+        }
+        console.log(`stdout: ${stdout}`);
+    });
 }
 
-// Example usage
-const htmlFile = 'path/to/your/animation.html';
-const videoFile = 'output/video.mp4';
-convertHtmlToVideo(htmlFile, videoFile);
+convertHtmlToVideo();
